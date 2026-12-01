@@ -2,6 +2,17 @@
 
 [日本語版はこちら / Japanese version](CHANGELOG.ja.md)
 
+## v0.16.0
+
+**Drag a folder tab out of the window to open it in a new window, the way you tear a tab off in Chrome.**
+
+- The new window opens where you let go, at the same size as the original, and carries over the expanded folders and the selected file.
+- The original tab stays (a copy, not a move). The new window's first tab is still the workspace; the torn-off tab is the second.
+- Tabs in a torn-off window are not saved: they go away when you close it, and the next launch restores only the original window's tabs. This keeps two windows from overwriting the same saved state and losing one window's tabs. Diff baselines are not saved there either, so marking a change as reviewed in a torn-off window does not carry over to the original.
+- There is no dragging a window back in to merge it.
+- Workspace search runs one at a time across windows: starting a search in one window stops the other window's search, which shows as stopped.
+- ⚠ Pressing Esc after dragging outside the window still opens the new window.
+
 ## v0.15.1
 
 **The current search match is now a darker orange, so the matched text stays readable.**

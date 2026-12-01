@@ -383,6 +383,7 @@ const pathKeyLower = (p) => String(p || '').toLowerCase()
     let diffBasesLoaded = true
     ${grabDecl('DIFF_BASE_STORE_KEY')}
     const DIFF_BASE_STORE_MAX_CHARS = ${grabConst('DIFF_BASE_STORE_MAX_CHARS')}
+    const CLONE = null // 普通の窓（分身ではない）の保存を見る
     ${grabFn('saveDiffBases')}
     let diffProseKey = null
     let diffProseChoice = null
@@ -536,6 +537,7 @@ const pathKeyLower = (p) => String(p || '').toLowerCase()
     let diffBasesLoaded = true
     ${grabDecl('DIFF_BASE_STORE_KEY')}
     const DIFF_BASE_STORE_MAX_CHARS = ${grabConst('DIFF_BASE_STORE_MAX_CHARS')}
+    const CLONE = null // 普通の窓（分身ではない）の保存を見る
     ${grabFn('saveDiffBases')}
     ${grabFn('diffNormalize')}
     ${grabFn('setDiffBase')}
@@ -855,6 +857,7 @@ const pathKeyLower = (p) => String(p || '').toLowerCase()
     ${grabFn('shouldKeepDiffBase')}
     ${grabFn('touchDiffBase')}
     ${grabFn('hasDiff')}
+    const CLONE = null // 普通の窓（分身ではない）の保存を見る
     ${grabFn('saveDiffBases')}
     ${grabFn('loadDiffBases')}
     // openPreview の該当部分と同じ順序（7) と同じ形）

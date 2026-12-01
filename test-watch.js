@@ -267,6 +267,7 @@ function makeHarness(cfg) {
 
   const factory = new Function('ctx', `
     'use strict'
+    const CLONE = null // 普通の窓（分身窓ではない）
     const POLL_MIN_MS = 2000
     const POLL_MAX_FAILS = 3
     let pollTimer = null, pollFails = 0, pollStopped = false, pollBusy = false
@@ -486,6 +487,7 @@ function makeTabHarness() {
 
   const factory = new Function('ctx', `
     'use strict'
+    const CLONE = null // 普通の窓（分身窓ではない）
     const TABS_KEY = 'tabs'
     ${APP_SRC.match(/^const FOLDER_COLORS = .*$/m)[0]}
     const PATH_HIST_MAX = 20

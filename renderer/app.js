@@ -1,6 +1,18 @@
 const $ = (s) => document.querySelector(s)
 
 let CONFIG = null
+
+// 分身窓（タブを窓の外へドラッグして開いた窓）なら、受け取ったタブ1枚の状態。普通の窓は null。
+// ⚠ 分身はタブも差分の基準も localStorage に書かない。localStorage は窓どうしで共有＝
+//    同じキーを丸ごと上書きし合い、最後に閉じた窓のタブだけが残って他方が消えるため。
+//    分身のタブは閉じたら消える（本田 12/2「おすすめで」＝コピー・保存しない・戻す操作なし）。
+const CLONE = (() => {
+  try {
+    const raw = new URLSearchParams(location.search).get('clone')
+    const c = raw ? JSON.parse(raw) : null
+    return c && typeof c.path === 'string' && c.path ? c : null
+  } catch (err) { return null }
+})()
 const FOLDER_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray']
 
 function folderColor(dir) {
@@ -130,7 +142,7 @@ async function init() {
   //    「読めていないのに書き出して全部消す」も同時に塞げる。
   loadDiffBases()
   if (!CONFIG.rootOk) { showRootPicker(); return }
-  loadTabs()
+  if (CLONE) loadCloneTab(); else loadTabs()
   const tb = await startingTab()
   saveTabs()
   renderTabs()
@@ -194,8 +206,10 @@ async function reloadRoot() {
   if (!CONFIG.rootOk) { showRootPicker(); setSyncStatus(); return }
   // ⚠ ワークスペースが変わったらタブは作り直す。前のワークスペースの隣にあったレーンを
   //    指すタブは新しいワークスペースでは意味を持たず、⚠だらけのタブ列だけが残る。
-  localStorage.removeItem(TABS_KEY)
-  localStorage.removeItem('browseRoot')
+  if (!CLONE) { // 分身から消すと、元の窓のタブまで巻き添えで消える
+    localStorage.removeItem(TABS_KEY)
+    localStorage.removeItem('browseRoot')
+  }
   tabs = [newTab(CONFIG.root)]
   activeTab = 0
   // ここは「新しいワークスペースのタブ集合を確定した」経路＝保存してよい状態になる
@@ -399,6 +413,7 @@ let tabsLoaded = false
 
 function saveTabs() {
   if (!tabsLoaded) return
+  if (CLONE) return // 分身は保存しない（上の CLONE のコメント参照）
   // ⚠ bad は保存しない。WSLが落ちている間に付いた⚠を次の起動まで引きずると、
   //    復旧しているのに壊れて見える（実測で付け直せる印を永続化しない）
   try {
@@ -444,6 +459,44 @@ function loadTabs() {
   tabsLoaded = true // ここを通って初めて保存を許す（上の tabsLoaded のコメント参照）
 }
 
+// 分身窓の起動。1枚目はいつも通りワークスペース、2枚目に受け取ったタブを置いてそこを開く
+// （展開・選択も引き継ぐ。スクロール位置は窓の高さで意味が変わるので引き継がない）。
+// ⚠ 受け取ったタブを1枚目に置かない。1枚目は「⌂で戻る先・閉じられない・名前を持たない」
+//    特別なタブなので、⌂ を押すと切り離したタブがワークスペースに書き換わって消え、
+//    付けた名前も見出しから落ち、行き先が読めない時は⚠も付かずに化ける（QA 12/2 軽微4・5）。
+function loadCloneTab() {
+  const tb = newTab(CLONE.path, typeof CLONE.name === 'string' ? CLONE.name : '')
+  tb.open = Array.isArray(CLONE.open) ? CLONE.open.filter(x => typeof x === 'string') : []
+  tb.sel = typeof CLONE.sel === 'string' ? CLONE.sel : null
+  tabs = samePath(tb.path, CONFIG.root) ? [tb] : [newTab(CONFIG.root), tb]
+  activeTab = tabs.length - 1
+  tabsLoaded = true // 立てても saveTabs は CLONE で止まる
+  document.title = `${document.title} — ${baseName(tb.path) || tb.path}`
+}
+
+// タブを窓の外へドラッグして離したら、そのタブの分身窓を開く（Chrome のタブ切り離しの真似）。
+// 「窓の外か」は main がカーソル位置で決める（main.js の tear-off-tab 参照）。
+// Esc で取り消しても窓の外にいれば分身は出る（取り消しと外での投下を区別できない・仕様として割り切り）。
+// ⚠ 型は自前の MIME だけにする。text/plain を載せると Finder がテキストクリップを作り、
+//    ターミナル等にもパスが貼られる＝「外で受け取られた」扱いになって分身が出ない。
+const TAB_DRAG_TYPE = 'application/x-desk-tab'
+
+function setupTabDrag(el, i) {
+  el.draggable = true
+  el.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData(TAB_DRAG_TYPE, String(i))
+    e.dataTransfer.effectAllowed = 'move'
+  })
+  el.addEventListener('dragend', (e) => {
+    // 窓の中（別の Desk 窓の上も含む）で離した／他のアプリが受け取った時は何もしない
+    if (e.dataTransfer.dropEffect !== 'none') return
+    if (i === activeTab) captureTab() // 今いるタブは、展開・選択の「今」を渡す
+    const tb = tabs[i]
+    if (!tb) return
+    api.tearOffTab({ path: tb.path, name: tb.name, open: tb.open, sel: tb.sel })
+  })
+}
+
 function renderTabs() {
   const box = $('#tabs')
   // ⚠ innerHTML を空にしない。＋ボタンは #tabs の子（最後のタブの直後）なので、
@@ -457,6 +510,7 @@ function renderTabs() {
     el.title = tb.path
     el.addEventListener('click', () => activateTab(i))
     el.addEventListener('contextmenu', (e) => showTabMenu(e, i))
+    setupTabDrag(el, i)
     box.insertBefore(el, addBtn)
   })
   // タブが増えて横スクロールに入っても、今いるタブは見えている状態にする
@@ -655,6 +709,9 @@ function startRenameTab(i) {
   const tb = tabs[i]
   if (!el || !tb) return
   el.textContent = ''
+  // ⚠ 名前の入力中はタブをつかめなくする。文字を選ぼうとしたドラッグがタブの切り離しになる
+  //    （終われば renderTabs が作り直すので戻し忘れは起きない）
+  el.draggable = false
   const input = document.createElement('input')
   input.className = 'tab-rename'
   input.value = tabLabel(tb, i)
@@ -1396,6 +1453,7 @@ let diffBasesLoaded = false
 //    どう転んでも例外を外に出さない（ここで throw すると差分の描画ごと止まる）。
 function saveDiffBases() {
   if (!diffBasesLoaded) return
+  if (CLONE) return // 分身は読むだけ。丸ごと上書きで元の窓の基準を巻き戻さない
   const all = [...diffBases]
   const items = []
   let chars = 0

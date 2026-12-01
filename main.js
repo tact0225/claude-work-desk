@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeImage, clipboard, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, shell, nativeImage, clipboard, dialog, screen } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const fsp = fs.promises
@@ -427,6 +427,12 @@ ipcMain.handle('search-start', (event, request) => {
   if (!request.root || !config.root || pathKey(root) === pathKey(path.parse(root).root) ||
       pathKey(root) === pathKey(home) || (isTooBroad(root) && pathKey(root) !== pathKey(config.root))) {
     return { error: 'broad' }
+  }
+  // ⚠ 走っている検索が別の窓（分身）のものなら、差し替える前に「止めた」を届ける。
+  //    受け手は1本しか持てないので、黙って上書きするとその窓の検索が「検索中」のまま残り、
+  //    中止ボタンも効かなくなる（QA 12/2 重要1）。
+  if (runningSearch && runningSearch.sender !== event.sender && !runningSearch.sender.isDestroyed()) {
+    runningSearch.sender.send('search-event', { type: 'done', id: runningSearch.id, cancelled: true })
   }
   const id = ++searchSequence
   const flag = new Int32Array(new SharedArrayBuffer(4))
@@ -896,10 +902,14 @@ function appName() {
   return PROFILE ? `claude-work Desk [${PROFILE}]` : 'claude-work Desk'
 }
 
-function createWindow() {
+// opts.clone: タブを窓の外へドラッグして作る「分身」窓。渡すのはタブ1枚ぶんの状態だけ。
+// ⚠ 分身はタブも差分の基準も localStorage に書かない（renderer 側の CLONE）。窓が2枚で
+//    同じキーを丸ごと上書きし合うと、最後に閉じた方のタブだけが残り、もう片方が消えるため。
+function createWindow(opts = {}) {
   const win = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    width: opts.width || 1440,
+    height: opts.height || 920,
+    ...(Number.isFinite(opts.x) && Number.isFinite(opts.y) ? { x: opts.x, y: opts.y } : {}),
     backgroundColor: '#1e2227',
     autoHideMenuBar: true,
     title: appName(),
@@ -917,8 +927,33 @@ function createWindow() {
   // ⚠ loadFile より前に付ける（後ろだと、最初の1回に間に合わない可能性を残す）。
   //    loadFile 自体は main からの遷移なので will-navigate を発火させない＝自分で自分を弾かない。
   guardNavigation(win.webContents)
-  win.loadFile(APP_PAGE)
+  win.loadFile(APP_PAGE, opts.clone ? { query: { clone: JSON.stringify(opts.clone) } } : undefined)
 }
+
+// タブの切り離し。手を離した位置に、元の窓と同じ大きさで分身を開く。
+// ⚠ 「窓の外か」と「どこに出すか」は main 側でカーソル位置と窓の外枠から決める。renderer の
+//    MouseEvent.screenX/Y はズーム（webFrame.setZoomFactor）で割られた値になり、拡大中は
+//    窓の外で離しても「中」と判定される・出る位置がずれる（QA 12/2 重要2）。dragend で 0,0 が
+//    来る環境でも偽の分身を出さない。倍率の違う画面をまたいでも同じ座標系（DIP）で比べられる。
+// ⚠ 受け取る中身は型を確かめてから使う（path が無ければ開かない＝空の窓を作らない）
+ipcMain.on('tear-off-tab', (event, tab) => {
+  if (!tab || typeof tab.path !== 'string' || !tab.path) return
+  const clone = {
+    path: tab.path,
+    name: typeof tab.name === 'string' ? tab.name : '',
+    open: Array.isArray(tab.open) ? tab.open.filter(x => typeof x === 'string') : [],
+    sel: typeof tab.sel === 'string' ? tab.sel : null,
+  }
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const p = screen.getCursorScreenPoint()
+  if (parent) {
+    const b = parent.getBounds()
+    if (p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height) return // 窓の中で離した
+  }
+  const [width, height] = parent ? parent.getSize() : [1440, 920]
+  // 窓の左上を、手を離した位置の少し左上に置く
+  createWindow({ clone, width, height, x: p.x - 80, y: p.y - 20 })
+})
 
 app.whenReady().then(() => {
   loadConfig()
