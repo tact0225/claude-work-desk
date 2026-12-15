@@ -479,21 +479,119 @@ function loadCloneTab() {
 // Esc で取り消しても窓の外にいれば分身は出る（取り消しと外での投下を区別できない・仕様として割り切り）。
 // ⚠ 型は自前の MIME だけにする。text/plain を載せると Finder がテキストクリップを作り、
 //    ターミナル等にもパスが貼られる＝「外で受け取られた」扱いになって分身が出ない。
-const TAB_DRAG_TYPE = 'application/x-desk-tab'
+// ⚠ 型の名前に窓ごとの印を混ぜる＝並べ替えは「この窓で掴んだタブ」の時だけ受ける。
+//    dragover では中身は読めず型名しか見えないので、型名で見分けるしかない
+//    （ファイルや別の Desk 窓のタブを、この窓の並べ替えと取り違えない・QA 12/15 重要1）。
+const TAB_DRAG_TYPE = 'application/x-desk-tab-' + Math.random().toString(36).slice(2, 10)
+
+// 今この窓でつかんでいるタブの番号（つかんでいなければ null）。
+// ⚠ 並べ替えの判定は dataTransfer ではなくこれで行う。dragover 中は dataTransfer の中身が
+//    読めない（型名しか見えない）うえ、別の Desk 窓から来たタブの番号はこの窓の配列と無関係＝
+//    取り違えると他の窓のタブ番号でこちらのタブを動かしてしまう。
+let tabDragFrom = null
 
 function setupTabDrag(el, i) {
   el.draggable = true
   el.addEventListener('dragstart', (e) => {
     e.dataTransfer.setData(TAB_DRAG_TYPE, String(i))
     e.dataTransfer.effectAllowed = 'move'
+    tabDragFrom = i
+    // 1フレーム遅らせる。同期で薄くすると、Chromium がこの後に撮るドラッグ画像まで薄くなる
+    requestAnimationFrame(() => el.classList.add('dragging'))
   })
   el.addEventListener('dragend', (e) => {
+    tabDragFrom = null
+    el.classList.remove('dragging')
+    clearTabDropMark()
     // 窓の中（別の Desk 窓の上も含む）で離した／他のアプリが受け取った時は何もしない
+    // （タブバーの中で離した並べ替えは drop を受けているので move になり、ここで止まる）
     if (e.dataTransfer.dropEffect !== 'none') return
     if (i === activeTab) captureTab() // 今いるタブは、展開・選択の「今」を渡す
     const tb = tabs[i]
     if (!tb) return
     api.tearOffTab({ path: tb.path, name: tb.name, open: tb.open, sel: tb.sel })
+  })
+}
+
+// ---------- タブの並べ替え（タブバーの中でドラッグして離す） ----------
+// 1枚目（ワークスペース）は動かさない・その前にも入れさせない＝「1枚目は ⌂ の戻り先・閉じられない・
+// 名前を持たない」という約束（tabLabel・goHome・closeTab）が全部「添字0」で書かれているため。
+// 1枚目を動かせるようにすると、別のフォルダが1枚目に来て ⌂ で書き換わって消える。
+
+// 離した位置が「何番目の前か」（元の配列での差し込み位置・1〜tabs.length）。
+// 各タブの左右の中央より左なら、そのタブの前に入る。
+function tabDropSlot(x) {
+  const els = [...$('#tabs').querySelectorAll('.tab')]
+  for (let k = 1; k < els.length; k++) {
+    const r = els[k].getBoundingClientRect()
+    if (x < r.left + r.width / 2) return k
+  }
+  return els.length
+}
+
+function clearTabDropMark() {
+  for (const el of $('#tabs').querySelectorAll('.drop-before, .drop-after')) {
+    el.classList.remove('drop-before', 'drop-after')
+  }
+}
+
+// 差し込み位置に縦線を出す。動かしても順番が変わらない位置（自分の前後）では出さない＝
+// 線が出ているのに離しても何も起きない、を作らない。
+function markTabDrop(slot) {
+  clearTabDropMark()
+  if (slot === tabDragFrom || slot === tabDragFrom + 1) return
+  const els = $('#tabs').querySelectorAll('.tab')
+  if (slot < els.length) els[slot].classList.add('drop-before')
+  else if (els.length) els[els.length - 1].classList.add('drop-after')
+}
+
+function moveTab(from, slot) {
+  if (from <= 0 || from >= tabs.length) return
+  // 切替の走行中は動かさない（closeTab と同じ理由＝走行中の切替が添字のずれたタブを開き終える）
+  if (tabSwitchBusy) return
+  const to = slot > from ? slot - 1 : slot
+  if (to < 1 || to === from) return
+  // 今いるタブは「物」で覚えておき、動かした後の位置を引き直す（添字の足し引きで追わない）
+  const cur = tabs[activeTab]
+  const [tb] = tabs.splice(from, 1)
+  tabs.splice(to, 0, tb)
+  activeTab = Math.max(0, tabs.indexOf(cur))
+  saveTabs()
+  renderTabs()
+  // 横スクロール中でも、動かしたタブを見失わない
+  const moved = $('#tabs').children[to]
+  if (moved) moved.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+// この窓で掴んだタブのドラッグか（1枚目は動かさないので受けない）
+function isOwnTabDrag(e) {
+  return tabDragFrom !== null && tabDragFrom !== 0 && [...e.dataTransfer.types].includes(TAB_DRAG_TYPE)
+}
+
+function setupTabReorder() {
+  const box = $('#tabs')
+  box.addEventListener('dragover', (e) => {
+    // この窓のタブ以外（ファイル・別窓のタブ）と1枚目は受けない
+    if (!isOwnTabDrag(e)) return
+    e.preventDefault() // ⚠ これが無いと drop が来ない（＝窓の中で離しても dropEffect が none）
+    // 切替の走行中は moveTab が動かない＝線も出さない（線が出ているのに離しても何も起きない、を作らない）
+    if (tabSwitchBusy) { clearTabDropMark(); return }
+    e.dataTransfer.dropEffect = 'move'
+    markTabDrop(tabDropSlot(e.clientX))
+  })
+  box.addEventListener('dragleave', (e) => {
+    // 子（タブ）への出入りでも飛んでくる。タブバーの外へ出た時だけ線を消す
+    if (!box.contains(e.relatedTarget)) clearTabDropMark()
+  })
+  box.addEventListener('drop', (e) => {
+    if (!isOwnTabDrag(e)) return
+    e.preventDefault()
+    const from = tabDragFrom
+    // ⚠ ここで戻しておく。並べ替えで renderTabs がつかんだ要素ごと作り直すので、
+    //    その要素の dragend に戻し役を任せきりにしない
+    tabDragFrom = null
+    clearTabDropMark()
+    moveTab(from, tabDropSlot(e.clientX))
   })
 }
 
@@ -683,7 +781,12 @@ async function closeTab(i) {
   // ⚠ 破棄確認は splice の「前」。順序を逆にすると〈いいえ〉で取り消しても
   //    タブは減ったまま・保存も済んでいて、復旧する手立てが無い（実機で踏んだ）。
   //    状態を壊してから確認する順序そのものが誤りで、return を足しても直らない。
+  // ⚠ 閉じる相手は番号でなく物で覚え、確認の後に引き直す。確認（ファイルの読み直し）を待つ間に
+  //    並べ替えが入ると、番号のままでは隣のタブを閉じる（QA 12/15 軽微3）
+  const target = tabs[i]
   if (wasActive && !await leaveEditMode()) return
+  i = tabs.indexOf(target)
+  if (i <= 0) return
   tabs.splice(i, 1)
   if (wasActive) {
     activeTab = Math.max(0, i - 1)
@@ -795,6 +898,7 @@ function setupTabs() {
     e.stopPropagation()
     showTabAddMenu(e)
   })
+  setupTabReorder()
 }
 
 function showRootPicker() {
@@ -1225,7 +1329,7 @@ function renderPreview(res) {
     case 'markdown':
       // ⚠ 図（renderMermaid）は最後。描画は非同期なので await せず投げっぱなしにする＝
       //    図が重くても本文は先に出る（描けなくてもその図がコードブロックに戻るだけ）
-      if (mdMode === 'rendered') { body.innerHTML = `<div class="md-body">${res.html}</div>`; addCopyButtons(body); enhanceTables(body); renderMermaid(body) }
+      if (mdMode === 'rendered') { body.innerHTML = `<div class="md-body">${res.html}</div>`; addCopyButtons(body); enhanceTables(body); markDoneItems(body); renderMermaid(body) }
       else body.innerHTML = codeView(res.sourceHtml, res.lineCount)
       break
     case 'code':
@@ -2065,6 +2169,21 @@ async function renderMermaid(scope) {
       const tmp = document.getElementById('d' + id)
       if (tmp) tmp.remove()
     }
+  }
+}
+
+// 済んだ項目: 行頭が取り消し線（~~…~~）のリスト項目を丸ごと薄く表示する（取り消し線そのものは消す）。
+// 行の途中だけの取り消し線（「~~A~~／B」の A だけ済み）は対象外＝未完了の行を薄くしない。
+// 本田 2026-12-02「取り消し線だと見にくい・終わったのは色を変えたい」
+function markDoneItems(scope) {
+  for (const li of scope.querySelectorAll('.md-body li')) {
+    let node = li.firstChild
+    while (node && node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) node = node.nextSibling
+    if (node && node.nodeType === Node.ELEMENT_NODE && node.tagName === 'P') {
+      node = node.firstChild
+      while (node && node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) node = node.nextSibling
+    }
+    if (node && node.nodeType === Node.ELEMENT_NODE && (node.tagName === 'DEL' || node.tagName === 'S')) li.classList.add('done')
   }
 }
 

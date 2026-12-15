@@ -425,6 +425,8 @@ const TAB_FNS = ['newTab', 'resetTabTo', 'tabLabel', 'saveTabs', 'loadTabs', 'ca
   'addTab', 'createTab', 'pinCurrentTab', 'closeTab', 'setBrowseRoot', 'gotoPath', 'pathKey', 'samePath', 'baseName', 'parentOf',
   // タブを増やす動線（本田さんが実機で見つけられなかった箇所）。押した時に何が起きるかまで実体で見る
   'setupTabs', 'showTabAddMenu', 'showCtxMenu',
+  // ドラッグでの並べ替え。添字の計算と「今いるタブ」の追従・1枚目の固定を実体で見る
+  'moveTab',
   // パス欄の履歴（▾）。積む場所を間違えると静かに壊れる（タブ切替で汚れる／上限が外れる）
   'pathHistory', 'pushPathHistory', 'togglePathHist', 'hidePathHist',
   // ツリーの行そのもの。フォルダとファイルでダブルクリックの扱いが違う
@@ -505,6 +507,7 @@ function makeTabHarness() {
     // 項目の中身は実体で組ませる＝並び順も、押した時に何が起きるかも検査できる
     const showMenu = (e, items) => { ctx.menu = items }
     const flashTab = (i) => { ctx.flashed = i }
+    const setupTabReorder = () => bump('setupTabReorder') // ドラッグのイベント配線は実機（DevTools）で確認
     const toWslPath = (p) => p
     const isBroadDir = () => false
     const toggleWatch = () => bump('toggleWatch')
@@ -551,7 +554,7 @@ function makeTabHarness() {
     }
     ${TAB_FNS.map(grabFn).join('\n')}
     return {
-      loadTabs, saveTabs, captureTab, activateTab, goHome, stepTab, addTab, pinCurrentTab, closeTab, gotoPath, renderTabs,
+      loadTabs, saveTabs, captureTab, activateTab, goHome, stepTab, addTab, pinCurrentTab, closeTab, gotoPath, renderTabs, moveTab,
       setupTabs, showCtxMenu, pathHistory, togglePathHist, makeNode,
       state: () => ({ tabs: tabs.map(tb => ({ path: tb.path, name: tb.name, open: [...tb.open], sel: tb.sel, scroll: tb.scroll, bad: !!tb.bad })),
         activeTab, browseRoot, openDirs: [...openDirs], currentFile, tabsLoaded, busy: tabSwitchBusy }),
@@ -949,6 +952,56 @@ async function testTabOps() {
   await settle(h)
   ok(S(h).tabs.length === 3, `切替の走行中にタブを閉じてしまう (tabs=${S(h).tabs.length})`)
   ok(S(h).activeTab === 0 && S(h).browseRoot === 'C:\\ws', `走行中に閉じた後の表示と反転位置が食い違う (activeTab=${S(h).activeTab}, browseRoot=${S(h).browseRoot})`)
+
+  // ★ドラッグでの並べ替え（v0.17.0）。slot＝元の配列での差し込み位置（1〜tabs.length）
+  h = makeTabHarness()
+  h.loadTabs()
+  await h.activateTab(0, { force: true })
+  await h.addTab('C:\\lane1')
+  await h.addTab('C:\\lane2')
+  await h.addTab('C:\\ws\\docs')
+  await h.activateTab(2) // 今いるのは lane2
+  await settle(h)
+  const order = () => S(h).tabs.map(x => x.path).join(',')
+  const savedOrder = () => JSON.parse(h.ctx.localStorage.tabs).tabs.map(x => x.path).join(',')
+  h.moveTab(3, 1) // docs を lane1 の前へ
+  ok(order() === 'C:\\ws,C:\\ws\\docs,C:\\lane1,C:\\lane2', `後ろのタブを前へ動かせない: ${order()}`)
+  ok(S(h).activeTab === 3 && S(h).tabs[3].path === 'C:\\lane2', `並べ替えで今いるタブの反転位置がずれる (activeTab=${S(h).activeTab})`)
+  ok(savedOrder() === order() && JSON.parse(h.ctx.localStorage.tabs).active === 3, '並べ替えた順番・今いるタブが保存されていない')
+  ok(h.ctx.drawn[3].active && h.ctx.drawn[3].label === 'lane2', '並べ替えた後の描画で反転しているタブが違う')
+  h.moveTab(1, 4) // docs を末尾へ（slot は「最後の次」＝tabs.length）
+  ok(order() === 'C:\\ws,C:\\lane1,C:\\lane2,C:\\ws\\docs', `前のタブを末尾へ動かせない: ${order()}`)
+  ok(S(h).activeTab === 2, `末尾へ動かした後の反転位置がずれる (activeTab=${S(h).activeTab})`)
+  const fixed = order()
+  h.moveTab(2, 2); h.moveTab(2, 3) // 自分の前後＝順番は変わらない
+  ok(order() === fixed, '自分の位置で離しただけで順番が変わった')
+  h.moveTab(0, 3) // 1枚目（ワークスペース）は動かない
+  h.moveTab(2, 0) // 1枚目の前にも入らない
+  ok(order() === fixed && S(h).tabs[0].path === 'C:\\ws', `1枚目（ワークスペース）の位置が変わった: ${order()}`)
+  // 切替の走行中は動かさない（走行中の切替が添字のずれたタブを開き終える）
+  h.ctx.gate = new Promise(r => { release = r })
+  const running4 = h.activateTab(0)
+  await new Promise(r => setImmediate(r))
+  h.moveTab(3, 1)
+  release()
+  h.ctx.gate = null
+  await running4
+  await settle(h)
+  ok(order() === fixed, `切替の走行中に並べ替えてしまう: ${order()}`)
+  ok(S(h).activeTab === 0 && S(h).browseRoot === 'C:\\ws', '走行中の並べ替えの後で表示と反転位置が食い違う')
+  // 閉じる時の確認待ちの間に並べ替えが入っても、閉じるのは押したタブ（QA 12/15 軽微3）
+  await h.activateTab(3) // docs
+  await settle(h)
+  let releaseLeave
+  h.ctx.allowLeave = new Promise(r => { releaseLeave = r })
+  const closing = h.closeTab(3)
+  await new Promise(r => setImmediate(r))
+  h.moveTab(3, 1) // 確認待ちの間に docs を前へ
+  releaseLeave(true)
+  await closing
+  await settle(h)
+  h.ctx.allowLeave = true
+  ok(!S(h).tabs.some(x => x.path === 'C:\\ws\\docs') && S(h).tabs.length === 3, `確認待ちの間の並べ替えで別のタブを閉じた: ${order()}`)
 }
 
 async function testPollLoop() {

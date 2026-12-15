@@ -2,6 +2,22 @@
 
 [日本語版はこちら / Japanese version](CHANGELOG.ja.md)
 
+## v0.17.0
+
+**Folder tabs can now be reordered by dragging.**
+
+- Grab a tab and drop it elsewhere on the tab bar; a vertical line shows where it will land.
+- The first tab (the workspace) cannot be moved, and nothing can be placed before it, since it is the tab `⌂` returns to and cannot be closed.
+- The new order is saved and restored on the next launch (reordering in a torn-off window is not saved).
+- Dragging a tab out of the window still opens it in a new window, as before.
+
+## v0.16.1
+
+**List items that start with strikethrough (finished tasks) are now shown dimmed in grey instead of struck through.**
+
+- Strikethrough in the middle of a line is unchanged, so items with work left are not dimmed.
+- The file itself is not changed; this only affects the preview.
+
 ## v0.16.0
 
 **Drag a folder tab out of the window to open it in a new window, the way you tear a tab off in Chrome.**

@@ -137,6 +137,13 @@ body {
   0% { background: var(--accent); color: #14181d; }
   100% { background: var(--bg); }
 }
+/* 並べ替えのドラッグ中。つかんでいるタブは薄く、離すと入る位置に縦線（タブ間の隙間に外側の影で描く）。
+   ⚠ .active は inset の影を持っているので、重ねる時は両方書く（片方で上書きすると上辺の印が消える） */
+.tab.dragging { opacity: 0.45; }
+.tab.drop-before { box-shadow: -3px 0 0 var(--accent); }
+.tab.drop-after { box-shadow: 3px 0 0 var(--accent); }
+.tab.active.drop-before { box-shadow: inset 0 2px 0 var(--accent), -3px 0 0 var(--accent); }
+.tab.active.drop-after { box-shadow: inset 0 2px 0 var(--accent), 3px 0 0 var(--accent); }
 /* ＋は最後のタブの直後に並ぶ（#tabs の子）。タブの仲間に見える程度に面を持たせるが、
    ダーク基調から浮かせない＝色を足すのは hover の時だけ */
 #btn-tab-add {
@@ -370,6 +377,9 @@ body.resizing.row { cursor: row-resize; }
 .md-body p, .md-body ul, .md-body ol, .md-body table, .md-body blockquote, .md-body pre { margin-bottom: 12px; }
 .md-body ul, .md-body ol { padding-left: 26px; }
 .md-body li { margin: 3px 0; }
+.md-body li.done { color: #5d6573; }
+.md-body li.done del, .md-body li.done s { text-decoration: none; }
+.md-body li.done a { color: inherit; }
 .md-body a { color: var(--accent); text-decoration: none; }
 .md-body a:hover { text-decoration: underline; }
 /* [[ページ名]]。解決済みは辿れるリンク、未作成は「まだ書いてない知識の印」として淡く残す */
