@@ -5,6 +5,7 @@ const fsp = fs.promises
 const { pathToFileURL } = require('url')
 const i18n = require('./renderer/i18n')
 const { COLORS, storeFolderDir, resolveFolderDir } = require('./folder-color')
+const { createClipHistory } = require('./clip-history')
 const t = (key, vars) => i18n.t(key, vars)
 
 // ⚠ userData を読み取るより前に設定し直す。user-config.json・ドロップ履歴・タブの記憶
@@ -38,6 +39,9 @@ const DEFAULTS = {
   // ⚠ 既定（config.json）には焼かない。別のワークスペース用に --profile で立てた Desk を
   //    見分けるための PC 固有の名前なので、そのプロファイルの user-config.json に書く。
   appName: '',
+  // コピーの履歴を記録するか。⚠ 既定は必ず false＝更新しただけの人のコピー（パスワードも含む）を
+  // 黙って保存し始めない。履歴の画面の「記録を始める」で user-config.json に true が入る。
+  clipHistory: false,
 }
 let config = { ...DEFAULTS }
 
@@ -835,7 +839,32 @@ ipcMain.handle('paste-clipboard', async () => {
   return results
 })
 
-ipcMain.on('drag-start', (event, filePath) => {
+// ---------- クリップボード履歴（24時間） ----------
+let clipHistory = null
+function startClipHistory() {
+  clipHistory = createClipHistory({
+    dir: path.join(app.getPath('userData'), 'clip-history'), clipboard, nativeImage,
+    recording: config.clipHistory === true,
+    onChange: () => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('clip-changed') },
+  })
+  // ⚠ 履歴が転んでも Desk 本体は開く
+  try { clipHistory.start() } catch (err) { console.warn('[clip] 開始に失敗:', err.message) }
+}
+ipcMain.handle('clip-list', () => ({
+  recording: clipHistory.isRecording(),
+  items: clipHistory.list().map(i => i.file ? { ...i, url: pathToFileURL(i.file).href } : i),
+}))
+// ⚠ 保存してから切り替える。保存に失敗したのに記録だけ始まる／止めたつもりが次の起動で戻る、を防ぐ
+ipcMain.handle('clip-record', (_e, on) => {
+  saveUserConfig({ clipHistory: on === true })
+  config.clipHistory = on === true
+  clipHistory.setRecording(config.clipHistory)
+})
+ipcMain.handle('clip-copy', (_e, id) => clipHistory.copy(id))
+ipcMain.handle('clip-remove', (_e, id) => clipHistory.remove(id))
+ipcMain.handle('clip-clear', () => clipHistory.clear())
+
+ipcMain.on('drag-start',(event, filePath) => {
   event.sender.startDrag({ file: filePath, icon: DRAG_ICON })
 })
 
@@ -963,6 +992,8 @@ app.whenReady().then(() => {
   pruneUnread(watchDirList())
   applyLang()
   i18n.checkMissing((m) => console.warn(m)) // 腐り検知: 翻訳漏れは起動ログに出す
+  // 偽の electron で main.js を読むテスト（node）では動かさない＝見張りのタイマーで node が終わらなくなる
+  if (process.versions.electron) startClipHistory()
   createWindow()
 })
 app.on('window-all-closed', () => {

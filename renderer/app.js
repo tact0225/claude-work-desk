@@ -130,6 +130,7 @@ async function init() {
   setupDrop()
   setupGlobal()
   setupSearch()
+  setupClips()
   setupPathBar()
   setupTabs()
   // ⚠ ルートピッカーで止まる経路でも腐り検知の窓口を空にしない。空文字だと幅が0になり、
@@ -1010,13 +1011,18 @@ function makeNode(en, depth) {
     // 入力モードの確認で開くのを取り消した時は選択も動かさない（表示中のファイルと選択をずらさない）
     else if (await openPreview(en.path)) selectRow(row)
   })
-  // フォルダは「タブで開く」、ファイルは既定のアプリで開く。
+  // フォルダは「タブで開く」、ファイルは既定のアプリで開く（Desk の中で読んで直せるテキストは除く）。
   // ⚠ フォルダ側は右クリックメニューの「タブで開く」と同じ addTab を通す（別実装を書かない＝
   //    重複タブの扱いも編集中のガードも自動で揃う）。以前ここでエクスプローラーを開いていたのは
   //    本田さんが不要と明示し、ダブルクリック＝タブで開く、が直感的だと決まった。
+  // Desk の中で読めて編集もできるテキスト。ダブルクリックしても外のアプリへ渡さない＝1回目の
+  // クリックでもう表示されているので、Xcode やテキストエディットが余計に立ち上がるだけになる
+  // （本田さん実機指摘 2026-12-24）。外で開きたい時は「開く」ボタンか右クリックの「開く」。
+  // ⚠ html（ブラウザで見たい）・csv（表計算で見たい）・command（実行する）は入れない。
+  const READ_IN_DESK_RE = /\.(md|markdown|txt|json|jsonl|ya?ml|xml|toml|log|m?js|cjs|ts|py|sh|css)$/i
   row.addEventListener('dblclick', () => {
     if (en.isDir) addTab(en.path)
-    else api.openPath(en.path)
+    else if (!READ_IN_DESK_RE.test(en.path)) api.openPath(en.path)
   })
   row.addEventListener('dragstart', (e) => {
     e.preventDefault()
@@ -3041,6 +3047,89 @@ async function pasteToInbox() {
   for (const r of results) addFeedEntry(r)
 }
 
+// ---------- クリップボード履歴（24時間・main 側の clip-history.js が積む） ----------
+
+const clipsOpen = () => !$('#clip-panel').hidden
+
+function toggleClips(open = !clipsOpen()) {
+  $('#clip-panel').hidden = !open
+  $('#btn-clips').classList.toggle('on', open)
+  if (open) { $('#clip-list').scrollTop = 0; paintClips() }
+}
+
+async function paintClips() {
+  if (!clipsOpen()) return
+  const { recording, items } = await api.clipList()
+  $('#clip-hint').textContent = recording ? t('clip.hint') : t('clip.offHint')
+  const rec = $('#clip-record')
+  rec.textContent = recording ? t('clip.recordStop') : t('clip.recordStart')
+  rec.classList.toggle('off', !recording)
+  rec.onclick = () => api.clipRecord(!recording)
+  const list = $('#clip-list')
+  const top = list.scrollTop
+  $('#clip-count').textContent = items.length || ''
+  $('#clip-clear').hidden = !items.length
+  // ⚠ コピーした中身は外から来た文字列。HTML に混ぜず textContent で入れる（clipRow）
+  list.replaceChildren(...items.map(clipRow))
+  if (!items.length && recording) {
+    const p = document.createElement('p')
+    p.className = 'clip-hint'
+    p.textContent = t('clip.empty')
+    list.append(p)
+  }
+  list.scrollTop = top
+}
+
+function clipRow(item) {
+  const row = document.createElement('div')
+  row.className = 'clip-item'
+  row.title = t('clip.copyTip')
+  let body
+  if (item.kind === 'image') {
+    body = document.createElement('img')
+    body.loading = 'lazy'
+    // 読み込む前から高さを確保する＝下へ送っている途中で一覧がずれない
+    if (item.w && item.h) { body.width = item.w; body.height = item.h }
+    body.src = item.url
+  } else {
+    body = document.createElement('div')
+    body.className = 'clip-text'
+    body.textContent = item.text
+  }
+  const foot = document.createElement('div')
+  foot.className = 'clip-foot'
+  const when = new Date(item.ts).toLocaleTimeString(I18N.getLang(), { hour: '2-digit', minute: '2-digit' })
+  const size = item.kind === 'image' ? `${item.w}×${item.h}` : t('clip.chars', { n: item.chars.toLocaleString() })
+  const left = Math.max(1, Math.ceil((item.expires - Date.now()) / 3600000))
+  const info = document.createElement('span')
+  info.textContent = `${when} · ${size} · ${t('clip.left', { n: left })}`
+  foot.append(info)
+  const button = (label, tip, fn) => {
+    const b = document.createElement('button')
+    b.textContent = label
+    b.title = tip
+    b.addEventListener('click', (e) => { e.stopPropagation(); fn() })
+    foot.append(b)
+  }
+  if (item.kind === 'image') button('🔍', t('clip.zoom'), () => { $('#clip-zoom img').src = item.url; $('#clip-zoom').hidden = false })
+  button('✕', t('clip.remove'), () => api.clipRemove(item.id))
+  row.append(body, foot)
+  row.addEventListener('click', async () => {
+    const ok = await api.clipCopy(item.id)
+    showToast(ok ? t('btn.copied') : t('clip.failed'), 1200)
+    if (ok) $('#clip-list').scrollTop = 0 // コピーした物は先頭へ移る
+  })
+  return row
+}
+
+function setupClips() {
+  $('#btn-clips').addEventListener('click', () => toggleClips())
+  $('#clip-close').addEventListener('click', () => toggleClips(false))
+  $('#clip-clear').addEventListener('click', () => api.clipClear())
+  $('#clip-zoom').addEventListener('click', () => { $('#clip-zoom').hidden = true })
+  api.onClipChanged(paintClips)
+}
+
 // ---------- サイドバー幅・ズーム（localStorageに記憶） ----------
 
 function setupSplitter() {
@@ -3298,8 +3387,9 @@ function setupGlobal() {
     const typing = isTypingTarget(e.target)
     if (e.key === 'F5' && !typing) { e.preventDefault(); loadTreeRoot() }
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack() }
-    if (e.key === 'Escape') { if (findIsOpen()) closeFind(); hideCtxMenu(); hidePathHist(); $('#settings-overlay').classList.remove('show') }
-    if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteToInbox() }
+    if (e.key === 'Escape' && !$('#clip-zoom').hidden) { $('#clip-zoom').hidden = true; return }
+    if (e.key === 'Escape') { if (findIsOpen()) closeFind(); toggleClips(false); hideCtxMenu(); hidePathHist(); $('#settings-overlay').classList.remove('show') }
+    if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); if (e.shiftKey) toggleClips(); else pasteToInbox() }
     // ズームも Ctrl/Cmd 両対応（macOS の Cmd+ / Cmd- / Cmd+0）。上の保存・貼り付けと同じ書き方に揃える
     const mod = e.ctrlKey || e.metaKey
     if (mod && (e.key === '+' || e.key === '=' || e.key === ';')) { e.preventDefault(); changeZoom(0.1) }

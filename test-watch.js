@@ -284,6 +284,7 @@ function makeHarness(cfg) {
     const setupDrop = () => bump('setupDrop')
     const setupGlobal = () => bump('setupGlobal')
     const setupSearch = () => bump('setupSearch')
+    const setupClips = () => bump('setupClips')
     const setupPathBar = () => bump('setupPathBar')
     const setupTabs = () => bump('setupTabs')
     const renderTabs = () => bump('renderTabs')
@@ -842,7 +843,7 @@ async function testTabOps() {
   await settle(h)
   ok(JSON.stringify(S(h)) === beforeDbl, `未保存を取り消したのにダブルクリックでタブ／表示が動いている: ${JSON.stringify(S(h).tabs.map(x => x.path))}`)
   h.ctx.allowLeave = true
-  // ファイルは従来どおり既定のアプリへ
+  // Desk の中で読めるテキストは、ダブルクリックしても外のアプリへ渡さない
   const fileWrap = h.makeNode({ name: 'top.md', isDir: false, path: 'C:\\ws\\top.md' }, 0)
   const fileRow = fileWrap.children[0]
   ok((fileRow.handlers.dblclick || []).length === 1, 'ファイル行のダブルクリックが消えている（既定のアプリで開けない）')
@@ -850,7 +851,16 @@ async function testTabOps() {
   h.ctx.opened = null
   await fileRow.handlers.dblclick[0]()
   await settle(h)
-  ok(h.ctx.opened === 'C:\\ws\\top.md', 'ファイルのダブルクリックで既定のアプリに渡していない')
+  ok(h.ctx.opened === null, 'md のダブルクリックで外のアプリが開いている')
+  // Desk で編集できない物（Excel・PDF・画像）と、外で見たい物（html・csv）は従来どおり既定のアプリへ
+  for (const name of ['a.xlsx', 'b.pdf', 'c.png', 'd.html', 'e.csv', 'f.docx']) {
+    const p = 'C:\\ws\\' + name
+    const extRow = h.makeNode({ name, isDir: false, path: p }, 0).children[0]
+    h.ctx.opened = null
+    await extRow.handlers.dblclick[0]()
+    await settle(h)
+    ok(h.ctx.opened === p, `${name} のダブルクリックで既定のアプリに渡していない`)
+  }
   ok(S(h).tabs.length === tabsBeforeFile, 'ファイルのダブルクリックでタブが増えている（フォルダと取り違えている）')
 
   // 13) ★タブの増やし方（本田さんが実機で見つけられなかった動線）

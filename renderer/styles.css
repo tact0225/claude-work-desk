@@ -632,3 +632,47 @@ body.resizing.row { cursor: row-resize; }
   background: #2a3038; color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 4px 9px; cursor: pointer;
 }
 .sheet-preview a { color: var(--accent); }
+
+/* ---------- クリップボード履歴（右の引き出し） ---------- */
+#btn-clips.on { color: var(--accent); border-color: var(--accent); }
+#clip-panel {
+  position: fixed; top: 39px; right: 0; bottom: 0; z-index: 200;
+  width: min(420px, 90vw); display: flex; flex-direction: column;
+  background: var(--bg-panel); border-left: 1px solid var(--border);
+  box-shadow: -6px 0 20px rgba(0, 0, 0, 0.4);
+}
+#clip-panel[hidden], #clip-zoom[hidden], #clip-clear[hidden] { display: none; }
+#clip-header { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
+#clip-count { color: var(--muted); flex: 1; }
+#clip-record-row { padding: 0 12px 10px; }
+#clip-record.off { color: var(--accent); border-color: var(--accent); padding: 5px 14px; }
+#clip-header button, #clip-record, .clip-foot button {
+  background: none; border: 1px solid var(--border); color: var(--muted);
+  border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 12px;
+}
+#clip-header button:hover, .clip-foot button:hover { color: var(--fg); border-color: var(--muted); }
+.clip-hint { padding: 0 12px 8px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+#clip-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
+#clip-list .clip-hint { padding: 12px 0; }
+.clip-item {
+  margin-bottom: 8px; padding: 8px 10px; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+}
+.clip-item:hover { border-color: var(--accent); }
+.clip-item:active { background: var(--accent-dim); }
+.clip-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden;
+}
+.clip-item img {
+  display: block; max-width: 100%; width: auto; height: auto; max-height: 240px;
+  margin: 0 auto; object-fit: contain; border-radius: 3px;
+}
+.clip-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted); font-size: 11px; }
+.clip-foot span { flex: 1; }
+.clip-foot button { padding: 0 6px; }
+#clip-zoom {
+  position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(0, 0, 0, 0.8); cursor: zoom-out;
+}
+#clip-zoom img { max-width: 100%; max-height: 100%; object-fit: contain; }

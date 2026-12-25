@@ -19,6 +19,7 @@
     <div id="path-hist"></div>
   </div>
   <input id="workspace-search" type="search" spellcheck="false" data-i18n-ph="search.placeholder">
+  <button id="btn-clips" data-i18n="clip.button" data-i18n-title="clip.tip"></button>
 </div>
 <div id="app">
   <aside id="sidebar">
@@ -75,6 +76,14 @@
   <div id="tabs"><button id="btn-tab-add" data-i18n-title="tip.tabAdd">＋</button></div>
 </div>
 </div>
+<!-- クリップボード履歴。右から出る引き出し＝開いたままツリーも本文も使える -->
+<aside id="clip-panel" hidden>
+  <div id="clip-header"><b data-i18n="clip.title"></b><span id="clip-count"></span><button id="clip-clear" data-i18n="clip.clear"></button><button id="clip-close" data-i18n-title="search.close">✕</button></div>
+  <p class="clip-hint" id="clip-hint"></p>
+  <div id="clip-record-row"><button id="clip-record"></button></div>
+  <div id="clip-list"></div>
+</aside>
+<div id="clip-zoom" hidden><img alt=""></div>
 <div id="drop-overlay"><div class="drop-msg" data-i18n="drop.msg"></div></div>
 <div id="zoom-toast"></div>
 <div id="settings-overlay">

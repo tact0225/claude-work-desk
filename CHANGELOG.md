@@ -2,6 +2,24 @@
 
 [日本語版はこちら / Japanese version](CHANGELOG.ja.md)
 
+## v0.18.0
+
+**Clipboard history: get back anything you copied in the last 24 hours.**
+
+- **Off by default.** Nothing is recorded until you open the list and press "Start recording".
+- Open it with **📋 Clips** at the top right (`Ctrl/Cmd+Shift+V`) and click an item to copy it again. Images show a preview, with 🔍 to enlarge.
+- Items disappear one by one after 24 hours. Remove one with ✕, or everything with **Clear all**.
+- Only copies made while Desk is open are recorded. The list survives closing Desk.
+- ⚠ Stored unencrypted on that PC. Items marked private by a password manager, and items whose clipboard is emptied within 6 minutes, are not kept.
+
+## v0.17.1
+
+**Double-clicking a text file no longer launches an outside app.**
+
+- The first click already shows the file in the Desk, yet your default app (Xcode, TextEdit, …) started up as well.
+- Applies to md, txt, json, yaml, xml, toml, log and source code (js, ts, py, sh, css). Use the **Open** button or right-click **Open** when you do want them elsewhere.
+- Excel, Word, PDF, images, html and csv still open in your default app on double-click.
+
 ## v0.17.0
 
 **Folder tabs can now be reordered by dragging.**

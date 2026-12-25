@@ -8,7 +8,7 @@ FAIL=0
 note() { echo "  $1"; }
 fail() { echo "NG  $1"; FAIL=1; }
 
-JS_FILES="main.js preload.js wikilink.js folder-color.js renderer/app.js renderer/i18n.js renderer/search-core.js search-worker.js search-engine.js test-search.js"
+JS_FILES="main.js preload.js clip-history.js wikilink.js folder-color.js renderer/app.js renderer/i18n.js renderer/search-core.js search-worker.js search-engine.js test-search.js"
 
 # 1) 構文
 for f in $JS_FILES; do
@@ -191,6 +191,9 @@ node test-folder-color.js || fail "フォルダ色の保存／解決が壊れて
 
 # 12) 全文検索（Worker）とプレビュー共通の正規化・位置・抽出順
 node test-search.js || fail "検索の照合／抽出／Worker が壊れている"
+
+# 13) クリップボード履歴（壊れ方が静か＝積まれない・消えない・パスワードが残る）
+node test-clip-history.js || fail "クリップボード履歴が壊れている"
 
 echo
 [ $FAIL -eq 0 ] && { echo "check.sh: PASS"; exit 0; } || { echo "check.sh: FAIL"; exit 1; }
